@@ -9,6 +9,19 @@ use std::os::unix::io::AsRawFd;
 #[cfg(linux_android)]
 use std::os::unix::io::{FromRawFd, OwnedFd};
 
+/// The kernel reads and writes socket option values as raw bytes, so only types
+/// that are valid for every bit pattern may be used for one.
+#[test]
+fn test_sockopt_value_must_be_plain_data() {
+    use assert_impl::assert_impl;
+    use nix::sys::socket::sockopt::SockOptData;
+
+    assert_impl!(SockOptData: i32, u32, nix::libc::linger);
+    // A `getsockopt` of a zeroed `struct linger` into `&'static u8` would create
+    // a null reference from safe code, so this must not compile.
+    assert_impl!(!SockOptData: &'static u8);
+}
+
 // NB: FreeBSD supports LOCAL_PEERCRED for SOCK_SEQPACKET, but OSX does not.
 #[cfg(freebsdlike)]
 #[test]

@@ -408,6 +408,7 @@ libc_enum! {
         /// Nanosecond resolution, monotonic.
         SO_TS_MONOTONIC,
     }
+    impl TryFrom<i32>
 }
 
 cfg_if! {

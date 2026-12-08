@@ -174,6 +174,11 @@ macro_rules! getsockopt_impl {
 /// * `$ty:ty`: type of the value that will be get/set.
 /// * `$getter:ty`: `Get` implementation; optional; only for `GetOnly` and `Both`.
 /// * `$setter:ty`: `Set` implementation; optional; only for `SetOnly` and `Both`.
+///
+/// When a getter or setter is not given, the kernel's bytes are read into or
+/// written from `$ty` directly, so `$ty` must be a plain data type (see
+/// [`SockOptData`]); a type with a validity invariant, such as a reference, is
+/// rejected.
 // Some targets don't use all rules.
 #[allow(unused_macro_rules)]
 #[macro_export]
@@ -939,7 +944,9 @@ sockopt_impl!(
     Both,
     libc::SOL_SOCKET,
     libc::SO_TS_CLOCK,
-    super::SocketTimestamp
+    super::SocketTimestamp,
+    GetStruct<i32>,
+    SetSocketTimestamp
 );
 #[cfg(linux_android)]
 #[cfg(feature = "net")]
@@ -1630,6 +1637,52 @@ pub trait Get<T> {
     unsafe fn assume_init(self) -> T;
 }
 
+/// Types that can be used as the raw value of a socket option.
+///
+/// The getters and setters built by [`sockopt_impl!`](crate::sockopt_impl) for a
+/// plain value type copy `size_of::<T>()` bytes between the kernel and `T`
+/// without any further validation, so implementors must be valid for every bit
+/// pattern.
+///
+/// # Safety
+///
+/// Every sequence of `size_of::<Self>()` initialized bytes must be a valid
+/// value of `Self` (so the type must not contain references, non-zero integers,
+/// booleans, enums or other types with niche/validity invariants).
+// Hide the docs, because it's an implementation detail of `sockopt_impl!`
+#[doc(hidden)]
+pub unsafe trait SockOptData {}
+
+// Plain integers.
+unsafe impl SockOptData for i32 {}
+unsafe impl SockOptData for u32 {}
+// `TimeVal` is a `#[repr(transparent)]` wrapper around `libc::timeval`.
+unsafe impl SockOptData for crate::sys::time::TimeVal {}
+// Plain C structs.
+unsafe impl SockOptData for libc::linger {}
+unsafe impl SockOptData for libc::sockaddr_in {}
+unsafe impl SockOptData for libc::sockaddr_in6 {}
+#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
+unsafe impl SockOptData for libc::accept_filter_arg {}
+#[cfg(target_os = "linux")]
+unsafe impl SockOptData for libc::sock_fprog {}
+#[cfg(target_os = "linux")]
+unsafe impl SockOptData for libc::sock_txtime {}
+#[cfg(target_os = "freebsd")]
+unsafe impl SockOptData for libc::tcp_function_set {}
+#[cfg(feature = "net")]
+unsafe impl SockOptData for super::IpMembershipRequest {}
+#[cfg(feature = "net")]
+unsafe impl SockOptData for super::Ipv6MembershipRequest {}
+#[cfg(linux_android)]
+unsafe impl SockOptData for super::TimestampingFlag {}
+#[cfg(linux_android)]
+unsafe impl SockOptData for super::UnixCredentials {}
+#[cfg(any(freebsdlike, apple_targets))]
+unsafe impl SockOptData for super::XuCred {}
+#[cfg(apple_targets)]
+unsafe impl SockOptData for super::audit_token_t {}
+
 /// Helper trait that describes what is expected from a `SetSockOpt` setter.
 // Hide the docs, because it's an implementation detail of `sockopt_impl!`
 #[doc(hidden)]
@@ -1653,7 +1706,7 @@ pub struct GetStruct<T> {
     val: MaybeUninit<T>,
 }
 
-impl<T> Get<T> for GetStruct<T> {
+impl<T: SockOptData> Get<T> for GetStruct<T> {
     fn uninit() -> Self {
         GetStruct {
             len: mem::size_of::<T>() as socklen_t,
@@ -1683,11 +1736,11 @@ impl<T> Get<T> for GetStruct<T> {
 // Hide the docs, because it's an implementation detail of `sockopt_impl!`
 #[doc(hidden)]
 #[derive(Debug)]
-pub struct SetStruct<'a, T: 'static> {
+pub struct SetStruct<'a, T: SockOptData + 'static> {
     ptr: &'a T,
 }
 
-impl<'a, T> Set<'a, T> for SetStruct<'a, T> {
+impl<'a, T: SockOptData> Set<'a, T> for SetStruct<'a, T> {
     fn new(ptr: &'a T) -> SetStruct<'a, T> {
         SetStruct { ptr }
     }
@@ -1698,6 +1751,37 @@ impl<'a, T> Set<'a, T> for SetStruct<'a, T> {
 
     fn ffi_len(&self) -> socklen_t {
         mem::size_of::<T>() as socklen_t
+    }
+}
+
+/// Setter for `SocketTimestamp`, which is sent as a plain `c_int`.
+#[cfg(target_os = "freebsd")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct SetSocketTimestamp {
+    val: c_int,
+}
+
+#[cfg(target_os = "freebsd")]
+impl<'a> Set<'a, super::SocketTimestamp> for SetSocketTimestamp {
+    fn new(val: &'a super::SocketTimestamp) -> Self {
+        use super::SocketTimestamp;
+
+        let val = match *val {
+            SocketTimestamp::SO_TS_REALTIME_MICRO => libc::SO_TS_REALTIME_MICRO,
+            SocketTimestamp::SO_TS_BINTIME => libc::SO_TS_BINTIME,
+            SocketTimestamp::SO_TS_REALTIME => libc::SO_TS_REALTIME,
+            SocketTimestamp::SO_TS_MONOTONIC => libc::SO_TS_MONOTONIC,
+        };
+        SetSocketTimestamp { val: val as c_int }
+    }
+
+    fn ffi_ptr(&self) -> *const c_void {
+        (&self.val as *const c_int).cast()
+    }
+
+    fn ffi_len(&self) -> socklen_t {
+        mem::size_of::<c_int>() as socklen_t
     }
 }
 
