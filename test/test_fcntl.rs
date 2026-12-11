@@ -727,6 +727,36 @@ mod test_flock {
         }
     }
 
+    /// Dropping a `Flock` must not panic when unlocking fails.
+    #[test]
+    fn drop_does_not_panic_when_unlock_fails() {
+        use std::cell::Cell;
+        use std::os::fd::{AsRawFd, RawFd};
+
+        #[derive(Debug)]
+        struct Fd(Cell<RawFd>);
+
+        impl AsRawFd for Fd {
+            fn as_raw_fd(&self) -> RawFd {
+                self.0.get()
+            }
+        }
+
+        // Safety: `Fd` is not `Clone`.
+        unsafe impl Flockable for Fd {}
+
+        let file = NamedTempFile::new().unwrap();
+        let lock = Flock::lock(
+            Fd(Cell::new(file.as_raw_fd())),
+            FlockArg::LockExclusive,
+        )
+        .expect("Locking should've succeeded");
+
+        // Invalidate the descriptor so that the unlock in `Drop` fails.
+        lock.0.set(-1);
+        drop(lock);
+    }
+
     /// A shared lock can be upgraded
     #[test]
     fn upgrade() {

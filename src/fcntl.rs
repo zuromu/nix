@@ -1032,19 +1032,26 @@ pub unsafe trait Flockable: std::os::fd::AsRawFd {}
 
 /// Represents an owned flock, which unlocks on drop.
 ///
+/// Unlocking on drop is best-effort: an error from the final `flock` call is
+/// ignored, since a destructor has no way to report it. Use [`Flock::unlock`]
+/// if you need to handle that error.
+///
+/// The lock belongs to the open file description, not to the file descriptor.
+/// A file obtained with [`std::fs::File::try_clone`] therefore shares the lock,
+/// and the lock is only released once every clone has been dropped.
+///
 /// See [flock(2)](https://linux.die.net/man/2/flock) for details on locking semantics.
 #[cfg(not(any(target_os = "redox", target_os = "solaris")))]
 #[derive(Debug)]
 pub struct Flock<T: Flockable>(T);
 
 #[cfg(not(any(target_os = "redox", target_os = "solaris")))]
-#[allow(clippy::unnecessary_unwrap)] // https://github.com/rust-lang/rust-clippy/issues/15744
 impl<T: Flockable> Drop for Flock<T> {
     fn drop(&mut self) {
-        let res = Errno::result(unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) });
-        if res.is_err() && !std::thread::panicking() {
-            panic!("Failed to remove flock: {}", res.unwrap_err());
-        }
+        // Closing the descriptor releases the lock anyway, so a failure here
+        // is not actionable, and panicking in `Drop` would abort during
+        // unwinding.
+        let _ = Errno::result(unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) });
     }
 }
 
