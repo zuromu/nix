@@ -765,6 +765,17 @@ fn test_pipe() {
     assert_eq!(m1, SFlag::S_IFIFO);
 }
 
+// dup2_raw must report the error from dup2 instead of wrapping the -1 return
+// value in an OwnedFd.
+#[test]
+fn test_dup2_raw_invalid_newfd() {
+    let file = tempfile().unwrap();
+    // SAFETY: -1 is not a valid file descriptor.  It is used here on purpose
+    // so that dup2 fails with EBADF.
+    let res = unsafe { dup2_raw(&file, -1) };
+    assert_eq!(res.unwrap_err(), Errno::EBADF);
+}
+
 // pipe2(2) is the same as pipe(2), except it allows setting some flags.  Check
 // that we can set a flag.
 #[cfg(any(

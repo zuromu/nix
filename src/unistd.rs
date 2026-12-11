@@ -637,9 +637,9 @@ pub unsafe fn dup2_raw<Fd1: std::os::fd::AsFd, Fd2: std::os::fd::IntoRawFd>(oldf
     use std::os::fd::FromRawFd;
     use std::os::fd::OwnedFd;
 
-    let duplicated_fd = unsafe {
+    let duplicated_fd = Errno::result(unsafe {
         libc::dup2(oldfd.as_fd().as_raw_fd(), newfd.into_raw_fd())
-    };
+    })?;
     // SAFETY:
     //
     // This is unsafe if `newfd` is not a file descriptor that can be consumed
