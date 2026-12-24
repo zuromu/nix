@@ -248,7 +248,7 @@ impl From<libc::termios> for Termios {
 
 impl From<Termios> for libc::termios {
     fn from(termios: Termios) -> Self {
-        termios.inner.into_inner()
+        *termios.get_libc_termios()
     }
 }
 

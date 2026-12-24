@@ -78,6 +78,23 @@ fn test_output_flags() {
     assert_eq!(&buf, transformed_string.as_bytes());
 }
 
+// Test that converting to libc::termios includes field modifications
+#[test]
+#[cfg(not(target_os = "solaris"))]
+fn test_into_libc_termios() {
+    // openpty uses ptname(3) internally
+    let _m = crate::PTSNAME_MTX.lock();
+
+    let pty = openpty(None, None).expect("openpty failed");
+    let mut termios = tcgetattr(&pty.slave).expect("tcgetattr failed");
+
+    assert!(termios.local_flags.contains(LocalFlags::ECHO));
+    termios.local_flags.remove(LocalFlags::ECHO);
+
+    let raw: libc::termios = termios.into();
+    assert_eq!(raw.c_lflag & libc::ECHO, 0);
+}
+
 // Test modifying local flags
 #[test]
 #[cfg(not(target_os = "solaris"))]
