@@ -52,6 +52,23 @@ pub fn test_local_peercred_stream() {
     assert_eq!(Gid::from_raw(xucred.groups()[0]), Gid::current());
 }
 
+/// https://github.com/nix-rust/nix/issues/2903
+#[cfg(apple_targets)]
+#[test]
+pub fn test_local_peercred_groups_count() {
+    use std::os::unix::net::UnixStream;
+
+    // /var/run/mDNSResponder is owned by a system user that is only in its
+    // own group, so unused cr_groups slots stay at 0.
+    let socket = match UnixStream::connect("/var/run/mDNSResponder") {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let xucred = getsockopt(&socket, sockopt::LocalPeerCred).unwrap();
+    let groups = xucred.groups();
+    assert_eq!(groups, &[xucred.uid() as _]);
+}
+
 #[cfg(apple_targets)]
 #[test]
 pub fn test_local_peer_pid() {

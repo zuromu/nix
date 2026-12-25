@@ -535,7 +535,7 @@ cfg_if! {
             /// Returns a list of group identifiers (the first one being the
             /// effective GID)
             pub fn groups(&self) -> &[libc::gid_t] {
-                &self.0.cr_groups
+                &self.0.cr_groups[..self.0.cr_ngroups as usize]
             }
         }
     }
